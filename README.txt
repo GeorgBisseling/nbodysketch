@@ -1,7 +1,8 @@
 This is inspired by the fine material about simulating dense stellar
 clusters as presented here: 
 
-http://www.artcompsci.org/kali/
+https://jun-makino.sakura.ne.jp/artcompsci/acs/kali/introduction.html
+https://jun-makino.sakura.ne.jp/artcompsci/acs/kali/development.html
 
 As of this writing these integrators are implemented:
 Forward Euler,
