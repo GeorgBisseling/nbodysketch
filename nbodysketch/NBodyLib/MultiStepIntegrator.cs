@@ -281,19 +281,26 @@ namespace NBodyLib
                 var jdt = new Vector3[N];
                 var sdt2 = new Vector3[N];
                 var cdt3 = new Vector3[N];
+                var r0 = new Vector3[N];
                 Parallel.For(0, N, i =>
                 //for (int i = 0; i < N; i++)
                 {
                     jdt[i] = ap0[i] * (11.0 / 6.0) - ap1[i] * 3.0 + ap2[i] * 1.5 - ap3[i] / 3.0;
                     sdt2[i] = ap0[i] * 2.0 - ap1[i] * 5.0 + ap2[i] * 4.0 - ap3[i];
-                    cdt3[i] = ap0[i] - ap1[i] * 3.0 + ap2[i] * 3.0 - ap3[i];
+                    // predict position only; the velocity step is done once,
+                    // in the corrector, and the acceleration depends on
+                    // position only — so no predicted velocity is needed.
+                    r0[i] = state.r[i];
                     state.r[i] += state.v[i] * dt + (ap0[i] / 2.0 + jdt[i] / 6.0 + sdt2[i] / 24.0) * dt * dt;
-                    // we only need the predicted 
-                    //state.v[i] += ap0[i] * dt + (jdt[i] / 2.0 + sdt2[i] / 6.0 + cdt3[i] / 24.0) * dt;
                 });
                 state.memory["ap3"] = ap3 = ap2;
                 state.memory["ap2"] = ap2 = ap1;
                 state.memory["ap1"] = ap1 = ap0;
+                // sample acceleration at the predicted position; the table
+                // [ap0, ap1, ap2, ap3] is now centered at t+dt, so the
+                // corrector nesting below uses the backward form for that
+                // center (double/triple integrals of the Newton backward
+                // interpolant), not the forward Taylor form used at t.
                 ap0 = state.EulerState_ComputeAccelerationVectorDirect();
                 Parallel.For(0, N, i =>
                 //for (int i = 0; i < N; i++)
@@ -301,8 +308,13 @@ namespace NBodyLib
                     jdt[i] = ap0[i] * (11.0 / 6.0) - ap1[i] * 3.0 + ap2[i] * 1.5 - ap3[i] / 3.0;
                     sdt2[i] = ap0[i] * 2.0 - ap1[i] * 5.0 + ap2[i] * 4.0 - ap3[i];
                     cdt3[i] = ap0[i] - ap1[i] * 3.0 + ap2[i] * 3.0 - ap3[i];
-                    state.r[i] += state.v[i] * dt + (ap0[i] / 2.0 + jdt[i] / 6.0 + sdt2[i] / 24.0) * dt * dt;
-                    state.v[i] += ap0[i] * dt + (jdt[i] / 2.0 + sdt2[i] / 6.0 + cdt3[i] / 24.0) * dt;
+                    // replace (not accumulate on) the predicted position,
+                    // using the original velocity:
+                    state.r[i] = r0[i] + state.v[i] * dt
+                        + (ap0[i] / 2.0 - jdt[i] / 3.0 + sdt2[i] / 8.0 - cdt3[i] / 30.0) * dt * dt;
+                    // velocity increment over [t, t+dt] from derivatives
+                    // centered at t+dt — backward Taylor (alternating signs):
+                    state.v[i] += (ap0[i] - jdt[i] / 2.0 + sdt2[i] / 6.0 - cdt3[i] / 24.0) * dt;
                 });
 
 
