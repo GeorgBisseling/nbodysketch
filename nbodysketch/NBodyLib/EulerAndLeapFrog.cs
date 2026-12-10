@@ -2,13 +2,13 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Text;
 using System.Diagnostics;
 using System.Xml.Serialization;
 using System.Threading.Tasks;
 
 using VectorLib;
-using NBodyLibCPP;
 
 namespace NBodyLib
 {
@@ -77,13 +77,14 @@ namespace NBodyLib
 
         public EulerState(StreamReader sr)
         {
+            // InvariantCulture, matching Serialize/Vector3.ToString (2012 code used the current locale).
             string line;
-            line = read(sr); currentTime = Double.Parse(line);
-            line = read(sr); N = Int32.Parse(line);
-            line = read(sr); G = Double.Parse(line);
-            line = read(sr); eps = Double.Parse(line);
-            line = read(sr); var ekin = Double.Parse(line);
-            line = read(sr); var epot = Double.Parse(line);
+            line = read(sr); currentTime = Double.Parse(line, CultureInfo.InvariantCulture);
+            line = read(sr); N = Int32.Parse(line, CultureInfo.InvariantCulture);
+            line = read(sr); G = Double.Parse(line, CultureInfo.InvariantCulture);
+            line = read(sr); eps = Double.Parse(line, CultureInfo.InvariantCulture);
+            line = read(sr); var ekin = Double.Parse(line, CultureInfo.InvariantCulture);
+            line = read(sr); var epot = Double.Parse(line, CultureInfo.InvariantCulture);
 
 
             mass = new List<double>(N);
@@ -92,19 +93,19 @@ namespace NBodyLib
 
             for (int i = 0; i < N; i++)
             {
-                line = read(sr); mass.Add( Double.Parse(line) );
+                line = read(sr); mass.Add( Double.Parse(line, CultureInfo.InvariantCulture) );
             }
             for (int i = 0; i < N; i++)
             {
                 line = read(sr);
                 var components = line.Split(' ', '\t');
-                position.Add( new Vector3(Double.Parse(components[0]), Double.Parse(components[1]), Double.Parse(components[2])) );
+                position.Add( new Vector3(Double.Parse(components[0], CultureInfo.InvariantCulture), Double.Parse(components[1], CultureInfo.InvariantCulture), Double.Parse(components[2], CultureInfo.InvariantCulture)) );
             }
             for (int i = 0; i < N; i++)
             {
                 line = read(sr);
                 var components = line.Split(' ', '\t');
-                velocity.Add( new Vector3(Double.Parse(components[0]), Double.Parse(components[1]), Double.Parse(components[2])) );
+                velocity.Add( new Vector3(Double.Parse(components[0], CultureInfo.InvariantCulture), Double.Parse(components[1], CultureInfo.InvariantCulture), Double.Parse(components[2], CultureInfo.InvariantCulture)) );
             }
         }
 
@@ -327,6 +328,30 @@ namespace NBodyLib
 
             lfState.m_timeOfAccelerationCalculated = lfState.currentTime;
             lfState.m_accelerations = acceleration2;
+        }
+    }
+
+    // Replacement for the retired C++/CLI project "NBodyLibCPP" (VS2012, CLRSupport=true,
+    // toolset v110). C++/CLI does not exist on modern .NET; the hot pair-acceleration
+    // function it provided is ported here 1:1 in pure C#.
+    public static class EulerStateBoost
+    {
+        public static Vector3 EulerStateBoost_A_onFirstFromSecond(Vector3 r1, Vector3 r2, double m2, double G, double eps2, Vector3 rdiff_tmp)
+        {
+            rdiff_tmp.c0 = r2.c0 - r1.c0;
+            rdiff_tmp.c1 = r2.c1 - r1.c1;
+            rdiff_tmp.c2 = r2.c2 - r1.c2;
+
+            double R2 = rdiff_tmp.c0 * rdiff_tmp.c0 + rdiff_tmp.c1 * rdiff_tmp.c1 + rdiff_tmp.c2 * rdiff_tmp.c2;
+            double R = Math.Sqrt(R2);
+
+            double factor = m2 * G / (R * (R2 + eps2));
+
+            rdiff_tmp.c0 *= factor;
+            rdiff_tmp.c1 *= factor;
+            rdiff_tmp.c2 *= factor;
+
+            return rdiff_tmp;
         }
     }
 }

@@ -4,12 +4,11 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Diagnostics;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Globalization;
 
 
 namespace VectorLib
 {
-    [TestClass]
     public class Vector3
     {
         public double c0, c1, c2;
@@ -126,7 +125,8 @@ namespace VectorLib
 
         public override string ToString()
         {
-            return string.Format("{0} {1} {2}", c0, c1, c2);
+            // InvariantCulture so data.txt stays readable regardless of locale (2012 code used the current one).
+            return string.Format(CultureInfo.InvariantCulture, "{0} {1} {2}", c0, c1, c2);
         }
 
         public override bool Equals(object obj)
@@ -159,7 +159,6 @@ namespace VectorLib
         }
 
 
-        [TestMethod]
         public void Test()
         {
             var vx = new Vector3(1, 0, 0);

@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -81,14 +83,14 @@ namespace NBodyLib
 
         public static void Serialize(this INBodyState s, double? ekin, double? epot, StringBuilder sb)
         {
-            sb.AppendLine(s.t.ToString() + " # t");
-            sb.AppendLine(s.N.ToString() + " # N");
-            sb.AppendLine(s.G.ToString() + " # G");
-            sb.AppendLine(s.eps.ToString() + " # eps");
+            sb.AppendLine(s.t.ToString(CultureInfo.InvariantCulture) + " # t");
+            sb.AppendLine(s.N.ToString(CultureInfo.InvariantCulture) + " # N");
+            sb.AppendLine(s.G.ToString(CultureInfo.InvariantCulture) + " # G");
+            sb.AppendLine(s.eps.ToString(CultureInfo.InvariantCulture) + " # eps");
             ekin = ekin ?? s.Ekin();
             epot = epot ?? s.Epot();
-            sb.AppendLine(ekin.ToString() + " # Ekin");
-            sb.AppendLine(epot.ToString() + " # Epot");
+            sb.AppendLine(ekin.Value.ToString(CultureInfo.InvariantCulture) + " # Ekin");
+            sb.AppendLine(epot.Value.ToString(CultureInfo.InvariantCulture) + " # Epot");
             foreach (var m in s.m)
                 sb.AppendLine(m.ToString());
             foreach (var r in s.r)
@@ -108,14 +110,14 @@ namespace NBodyLib
 
         static public double Ekin(this INBodyState state)
         {
-            double ekin = 0.0;
             var N = state.N;
-            Parallel.For(0, N, i =>
-            // for (int i = 0; i < N; i++)
+            // PLINQ Sum: thread-safe reduction; the original 2012 code summed into a
+            // shared double from Parallel.For, which is a data race.
+            double ekin = System.Linq.Enumerable.Range(0, N).AsParallel().Sum(i =>
             {
                 var v = state.v[i];
                 double m = state.m[i];
-                ekin += m * (v * v);
+                return m * (v * v);
             });
             ekin *= 0.5;
             return ekin;
@@ -123,28 +125,24 @@ namespace NBodyLib
 
         static public double Epot(this INBodyState state)
         {
-            double epot = 0.0;
-
             var N = state.N;
             var eps2 = state.eps * state.eps;
 
-            Parallel.For(0, N, i =>
-            // for (int i = 0; i < N; i++)
+            double epot = System.Linq.Enumerable.Range(0, N).AsParallel().Sum(i =>
             {
-                var RDiff = new Vector3();
+                double local = 0.0;
                 var ri = state.r[i];
                 var mi = state.m[i];
                 for (int j = 0; j < N; j++)
                     if (j != i)
                     {
                         var rj = state.r[j];
-                        //var RDiff = (state.r[j] - ri);
-                        RDiff.c0 = rj.c0 - ri.c0;
-                        RDiff.c1 = rj.c1 - ri.c1;
-                        RDiff.c2 = rj.c2 - ri.c2;
-                        var R2 = RDiff * RDiff;
-                        epot += mi * state.m[j] / Math.Sqrt(R2 + eps2);
+                        double d0 = rj.c0 - ri.c0;
+                        double d1 = rj.c1 - ri.c1;
+                        double d2 = rj.c2 - ri.c2;
+                        local += mi * state.m[j] / Math.Sqrt(d0 * d0 + d1 * d1 + d2 * d2 + eps2);
                     }
+                return local;
             });
 
             epot *= -state.G;

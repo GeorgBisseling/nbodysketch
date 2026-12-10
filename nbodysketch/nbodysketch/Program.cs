@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.IO;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Serialization;
@@ -19,7 +20,12 @@ namespace nbodysketch
         {
             bool cancelled = false;
 
-            Console.TreatControlCAsInput = false;
+            try
+            {
+                // throws IOException when stdout/stdin are redirected (pipes, CI)
+                Console.TreatControlCAsInput = false;
+            }
+            catch (IOException) { }
             Console.CancelKeyPress += (s, ev) =>
             {
                 Console.WriteLine("Ctrl+C pressed");
@@ -37,24 +43,36 @@ namespace nbodysketch
             double G = 1.0;
             double mass = 1.0;
             double softeningLength = 0.1;
+            double tMax = 240.0;
+            double delta = 0.001;
+            string startup = "ring";
+            for (int a = 0; a + 1 < args.Length; a += 2)
+            {
+                switch (args[a])
+                {
+                    case "-n": N = Int32.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
+                    case "-t": tMax = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
+                    case "-d": delta = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
+                    case "-s": startup = args[a + 1]; break;
+                }
+            }
             var startState = new EulerState(N, gravitationalConstant: G, defaultMass: mass, softeningLength: softeningLength);
 
 
 
-            StartUp_Ring(N, startState);
-
-            //StartUp_TwoOnCircle(startState);
-
-            //StartUp_ThreeOnEight(startState);
-
-            //StartUp_ColdCollapse8(startState);
+            switch (startup)
+            {
+                case "two": StartUp_TwoOnCircle(startState); break;
+                case "eight": StartUp_ThreeOnEight(startState); break;
+                case "collapse": StartUp_ColdCollapse8(startState); break;
+                default: StartUp_Ring(N, startState); break;
+            }
 
 
             INBodyIntegrator integrator = new LeapFrogIntegrator(startState);
             //INBodyIntegrator integrator = new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.rk4);
             //INBodyIntegrator integrator = new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms8);
 
-            const double delta = 0.001;
             double oldTime;
             double newTime;
             INBodyState newState;
@@ -85,7 +103,7 @@ namespace nbodysketch
                     stateWriter.AutoFlush = true;
                     
                     
-                    while (!cancelled && integrator.currentTMax < 240.0)
+                    while (!cancelled && integrator.currentTMax < tMax)
                     {
                         oldTime = integrator.currentTMax;
 
