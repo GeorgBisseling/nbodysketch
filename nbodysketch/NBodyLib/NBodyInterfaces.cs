@@ -128,14 +128,15 @@ namespace NBodyLib
             var N = state.N;
             var eps2 = state.eps * state.eps;
 
-            double epot = System.Linq.Enumerable.Range(0, N).AsParallel().Sum(i =>
+            double epot = System.Linq.Enumerable.Range(0, N - 1).AsParallel().Sum(i =>
             {
                 double local = 0.0;
                 var ri = state.r[i];
                 var mi = state.m[i];
-                for (int j = 0; j < N; j++)
-                    if (j != i)
-                    {
+                // original 2012 code looped j != i, counting each pair twice
+                // (factor-2 error vs the Newtonian potential); sum i < j only.
+                for (int j = i + 1; j < N; j++)
+                {
                         var rj = state.r[j];
                         double d0 = rj.c0 - ri.c0;
                         double d1 = rj.c1 - ri.c1;

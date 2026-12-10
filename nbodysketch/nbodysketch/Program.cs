@@ -53,6 +53,7 @@ namespace nbodysketch
                     case "-n": N = Int32.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
                     case "-t": tMax = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
                     case "-d": delta = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
+                    case "-e": softeningLength = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
                     case "-s": startup = args[a + 1]; break;
                 }
             }
