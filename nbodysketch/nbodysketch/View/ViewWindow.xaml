@@ -12,6 +12,9 @@
             <Button x:Name="SpeedButton" Content="Tempo 1×" Padding="10,3" Margin="8,0" Click="SpeedButton_Click"/>
             <ToggleButton x:Name="TrailButton" Content="Spur" IsChecked="True" Padding="10,3" Click="TrailButton_Click"/>
             <Button x:Name="FitButton" Content="Einpassen" Padding="10,3" Margin="8,0" Click="FitButton_Click"/>
+            <Button x:Name="RestartButton" Content="Neu starten" Padding="10,3" Margin="0,0,8,0" Visibility="Collapsed" Click="RestartButton_Click"/>
+            <Label Content="Integrator" Foreground="#9aa0a6" Padding="0" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed" x:Name="IntegratorLabel"/>
+            <ComboBox x:Name="IntegratorBox" Width="110" Padding="6,3" VerticalAlignment="Center" Visibility="Collapsed" SelectionChanged="IntegratorBox_SelectionChanged"/>
             <TextBlock x:Name="Info" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#9aa0a6" FontFamily="Consolas"/>
         </StackPanel>
         <Border Grid.Row="1" Margin="8" CornerRadius="6">

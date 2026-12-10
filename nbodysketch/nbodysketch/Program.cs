@@ -19,6 +19,57 @@ namespace nbodysketch
     {
         static volatile bool cancelled = false;
 
+        // integrators selectable via -i (CLI) and the live window's menu
+        public static readonly string[] IntegratorNames =
+            { "euler", "leapfrog", "rk2", "rk4", "yo4", "yo6", "yo8", "ms2", "ms4", "ms4pc", "ms6", "ms8" };
+
+        // all run parameters together, so the live window can restart
+        // runs (integrator switch, "Neu starten") without the CLI again
+        public class Scenario
+        {
+            public int N = 1000;
+            public double G = 1.0;
+            public double mass = 1.0;
+            public double softeningLength = 0.1;
+            public double tMax = 240.0;
+            public double delta = 0.001;
+            public string startup = "ring";
+            public string stateFileName = null;
+        }
+
+        public static EulerState CreateStartState(Scenario sc)
+        {
+            var startState = new EulerState(sc.N, gravitationalConstant: sc.G, defaultMass: sc.mass, softeningLength: sc.softeningLength);
+            switch (sc.startup)
+            {
+                case "two": StartUp_TwoOnCircle(startState); break;
+                case "eight": StartUp_ThreeOnEight(startState); break;
+                case "collapse": StartUp_ColdCollapse8(startState); break;
+                default: StartUp_Ring(sc.N, startState); break;
+            }
+            return startState;
+        }
+
+        public static INBodyIntegrator CreateIntegrator(string name, EulerState startState)
+        {
+            switch (name)
+            {
+                case "euler": return new EulerIntegrator(startState);
+                case "leapfrog": return new LeapFrogIntegrator(startState);
+                case "rk2": return new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.rk2);
+                case "rk4": return new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.rk4);
+                case "yo4": return new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.yo4);
+                case "yo6": return new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.yo6);
+                case "yo8": return new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.yo8);
+                case "ms2": return new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms2);
+                case "ms4": return new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms4);
+                case "ms4pc": return new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms4pc);
+                case "ms6": return new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms6);
+                case "ms8": return new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms8);
+                default: throw new ArgumentOutOfRangeException("name", "unknown integrator \"" + name + "\"");
+            }
+        }
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -47,6 +98,7 @@ namespace nbodysketch
             double tMax = 240.0;
             double delta = 0.001;
             string startup = "ring";
+            string integratorName = "leapfrog";  // the original 2012 choice
             string outFile = null;      // default stays %TEMP%\data.txt, as in 2012
             bool show = false;          // live window while computing
             bool play = false;          // replay a stored simulation
@@ -60,6 +112,7 @@ namespace nbodysketch
                     case "-d": delta = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); a += 2; break;
                     case "-e": softeningLength = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); a += 2; break;
                     case "-s": startup = args[a + 1]; a += 2; break;
+                    case "-i": integratorName = args[a + 1]; a += 2; break;
                     case "-o": outFile = args[a + 1]; a += 2; break;
                     case "--show": show = true; a++; break;
                     case "--play":
@@ -80,20 +133,34 @@ namespace nbodysketch
                         break;
                 }
             }
-            var startState = new EulerState(N, gravitationalConstant: G, defaultMass: mass, softeningLength: softeningLength);
-
-
-
-            switch (startup)
+            string stateFileName = null == outFile ? Path.Combine(Path.GetTempPath(), "data.txt") : outFile;
+            var scenario = new Scenario
             {
-                case "two": StartUp_TwoOnCircle(startState); break;
-                case "eight": StartUp_ThreeOnEight(startState); break;
-                case "collapse": StartUp_ColdCollapse8(startState); break;
-                default: StartUp_Ring(N, startState); break;
+                N = N,
+                G = G,
+                mass = mass,
+                softeningLength = softeningLength,
+                tMax = tMax,
+                delta = delta,
+                startup = startup,
+                stateFileName = stateFileName
+            };
+
+            if (Array.IndexOf(IntegratorNames, integratorName) < 0)
+            {
+                Console.Error.WriteLine("unknown integrator \"{0}\"; valid: {1}", integratorName, string.Join(", ", IntegratorNames));
+                return;
             }
 
-
-            string stateFileName = null == outFile ? Path.Combine(Path.GetTempPath(), "data.txt") : outFile;
+            try
+            {
+                CreateStartState(scenario); // cheap early check that -n and -s fit together
+            }
+            catch (Exception exc)
+            {
+                Console.Error.WriteLine(exc.Message);
+                return;
+            }
 
             if (play)
             {
@@ -102,50 +169,17 @@ namespace nbodysketch
                 return;
             }
 
-            INBodyIntegrator integrator = new LeapFrogIntegrator(startState);
-            //INBodyIntegrator integrator = new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.rk4);
-            //INBodyIntegrator integrator = new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms8);
-
             if (!show)
             {
-                RunSimulation(integrator, startState, tMax, delta, stateFileName, null);
+                var startState = CreateStartState(scenario);
+                RunSimulation(CreateIntegrator(integratorName, startState), startState, scenario.tMax, scenario.delta, scenario.stateFileName, null, () => cancelled);
             }
             else
             {
-                // live view: the same loop runs on a worker task; every state that is
-                // written to the data file is also handed to the window
-                var frames = new BlockingCollection<View.Frame>(4096);
-                var simTask = Task.Run(() =>
-                {
-                    try
-                    {
-                        RunSimulation(integrator, startState, tMax, delta, stateFileName,
-                            (st, ek, ep) =>
-                            {
-                                var f = new View.Frame { t = st.t, ekin = ek, epot = ep, N = st.N };
-                                f.x = new double[st.N];
-                                f.y = new double[st.N];
-                                f.m = new double[st.N];
-                                for (int i = 0; i < st.N; i++)
-                                {
-                                    f.x[i] = st.r[i][0];
-                                    f.y[i] = st.r[i][1];
-                                    f.m[i] = st.m[i];
-                                }
-                                frames.Add(f);
-                            });
-                    }
-                    finally
-                    {
-                        frames.CompleteAdding();
-                    }
-                });
-
-                var window = new View.ViewWindow(frames, () => simTask.IsCompleted, stateFileName);
-                window.Closed += (s, e) => { cancelled = true; };
+                // live view: the window owns the run and can restart it
+                // (integrator menu, "Neu starten"); it stops the computation on close
                 var liveApp = new System.Windows.Application();
-                liveApp.Run(window);
-                simTask.Wait();
+                liveApp.Run(new View.ViewWindow(scenario, integratorName));
             }
 
             if (System.Diagnostics.Debugger.IsAttached)
@@ -157,7 +191,8 @@ namespace nbodysketch
 
         private static void Usage()
         {
-            Console.WriteLine("usage: nbodysketch [-n N] [-t tMax] [-d dt] [-e eps] [-s ring|two|eight|collapse] [-o file]");
+            Console.WriteLine("usage: nbodysketch [-n N] [-t tMax] [-d dt] [-e eps] [-s ring|two|eight|collapse] [-i integrator] [-o file]");
+            Console.WriteLine("  integrators: " + string.Join(", ", IntegratorNames) + "  (default leapfrog)");
             Console.WriteLine("  (no flag)       compute headless, store states to %TEMP%\\data.txt (original behaviour)");
             Console.WriteLine("  --show          compute and show the simulation live in a window");
             Console.WriteLine("  --play [file]   replay a stored simulation in a window (default %TEMP%\\data.txt)");
@@ -165,8 +200,9 @@ namespace nbodysketch
 
         // simulation loop as in the original 2012 Main; onStateSaved (live mode) receives
         // every state exactly when it was written to the data file
-        private static void RunSimulation(INBodyIntegrator integrator, INBodyState startState,
-            double tMax, double delta, string stateFileName, Action<INBodyState, double, double> onStateSaved)
+        public static void RunSimulation(INBodyIntegrator integrator, INBodyState startState,
+            double tMax, double delta, string stateFileName, Action<INBodyState, double, double> onStateSaved,
+            Func<bool> stop)
         {
             Exception caught = null;
 
@@ -199,7 +235,7 @@ namespace nbodysketch
                     stateWriter.AutoFlush = true;
                     
                     
-                    while (!cancelled && integrator.currentTMax < tMax)
+                    while (!stop() && integrator.currentTMax < tMax)
                     {
                         oldTime = integrator.currentTMax;
 

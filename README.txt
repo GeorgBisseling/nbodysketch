@@ -25,9 +25,13 @@ be: parallelized, implemented in C++, OpenCL or CUDA and what not.
 Usage of the single modern (2026) build, nbodysketch.exe:
 
   nbodysketch                     compute headless, results to %TEMP%\data.txt
-  nbodysketch -n N -t tMax -d dt -e eps -s ring|two|eight|collapse -o file
+  nbodysketch -n N -t tMax -d dt -e eps -s ring|two|eight|collapse -i integrator -o file
   nbodysketch --show              compute and watch a live window while computing
   nbodysketch --play [file]       replay a stored simulation in a window
+
+integrators for -i (default leapfrog): euler, leapfrog, rk2, rk4, yo4,
+yo6, yo8, ms2, ms4, ms4pc, ms6, ms8 — in --show mode the same list is a
+menu in the window, and the "Neu starten" button restarts the run.
 
 --show and --play need the WindowsDesktop runtime (WPF); the headless
 computation is unchanged from the original console behaviour.

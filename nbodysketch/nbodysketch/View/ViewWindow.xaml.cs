@@ -34,8 +34,12 @@ namespace nbodysketch.View
 
         // live
         BlockingCollection<Frame> liveFrames;
-        Func<bool> liveFinished;
         bool liveMode;
+        Program.Scenario scenario;
+        string currentIntegrator;
+        System.Threading.CancellationTokenSource runCts;
+        System.Threading.Tasks.Task simTask;
+        bool initializingRun;
 
         DispatcherTimer timer;
         Frame last;
@@ -81,16 +85,102 @@ namespace nbodysketch.View
             StartTimer();
         }
 
-        // ---- live view of a running computation ----
-        public ViewWindow(BlockingCollection<Frame> frames, Func<bool> finished, string storeFile)
+        // ---- live view: the window owns the computation and can restart it ----
+        // (internal: Program is the assembly-internal entry point and owns Scenario)
+        internal ViewWindow(Program.Scenario s, string integratorName)
         {
             InitializeComponent();
             liveMode = true;
-            liveFrames = frames;
-            liveFinished = finished;
-            Title = "nbodysketch — live · speichert nach " + storeFile;
-            Info.Text = "rechne…";
+            scenario = s;
+            currentIntegrator = integratorName;
+            Title = "nbodysketch — live · speichert nach " + s.stateFileName;
+
+            RestartButton.Visibility = Visibility.Visible;
+            IntegratorLabel.Visibility = Visibility.Visible;
+            IntegratorBox.Visibility = Visibility.Visible;
+            initializingRun = true;
+            foreach (var name in Program.IntegratorNames)
+                IntegratorBox.Items.Add(name);
+            IntegratorBox.SelectedItem = integratorName;
+            initializingRun = false;
+
+            Closed += (sender, e) => StopCurrentRun();
             StartTimer();
+            StartRun();
+        }
+
+        void StartRun()
+        {
+            StopCurrentRun();
+
+            var framesForRun = new BlockingCollection<Frame>(4096);
+            liveFrames = framesForRun;
+            var cts = new System.Threading.CancellationTokenSource();
+            runCts = cts;
+
+            last = null;
+            etotStart = double.NaN;
+            fitted = false;
+            ResetTrails();
+            DotsCanvas.Children.Clear();
+            PlayButton.IsChecked = true;
+
+            var startState = Program.CreateStartState(scenario);
+            var integrator = Program.CreateIntegrator(currentIntegrator, startState);
+            Info.Text = currentIntegrator + " · rechne…";
+
+            simTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    Program.RunSimulation(integrator, startState, scenario.tMax, scenario.delta, scenario.stateFileName,
+                        (st, ek, ep) =>
+                        {
+                            if (cts.IsCancellationRequested)
+                                return;
+                            var f = new Frame { t = st.t, ekin = ek, epot = ep, N = st.N };
+                            f.x = new double[st.N];
+                            f.y = new double[st.N];
+                            f.m = new double[st.N];
+                            for (int i = 0; i < st.N; i++)
+                            {
+                                f.x[i] = st.r[i][0];
+                                f.y[i] = st.r[i][1];
+                                f.m[i] = st.m[i];
+                            }
+                            try
+                            {
+                                framesForRun.Add(f, cts.Token); // unblocks if the run is cancelled
+                            }
+                            catch (Exception)
+                            {
+                            }
+                        },
+                        () => cts.IsCancellationRequested);
+                }
+                finally
+                {
+                    framesForRun.CompleteAdding();
+                }
+            });
+        }
+
+        void StopCurrentRun()
+        {
+            var cts = runCts;
+            var task = simTask;
+            if (null != cts)
+                cts.Cancel();
+            if (null != task)
+            {
+                try
+                {
+                    task.Wait(); // one integrator step at most; keeps the data file unlocked
+                }
+                catch (Exception)
+                {
+                }
+            }
         }
 
         void StartTimer()
@@ -130,8 +220,8 @@ namespace nbodysketch.View
                     Render(last, last.ekin + last.epot);
                     Info.Text = FormatEnergy(last);
                 }
-                if (liveFinished != null && liveFinished() && liveFrames.Count == 0)
-                    Info.Text = "fertig · " + (null != last ? FormatEnergy(last) : "");
+                if (null != simTask && simTask.IsCompleted && liveFrames.IsAddingCompleted && 0 == liveFrames.Count)
+                    Info.Text = "fertig · " + currentIntegrator + " · " + (null != last ? FormatEnergy(last) : "");
                 return;
             }
 
@@ -299,6 +389,23 @@ namespace nbodysketch.View
         }
 
         // ---- controls ----
+        private void IntegratorBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!liveMode || initializingRun)
+                return;
+            var name = IntegratorBox.SelectedItem as string;
+            if (null == name || name == currentIntegrator)
+                return;
+            currentIntegrator = name;
+            StartRun();
+        }
+
+        private void RestartButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (liveMode)
+                StartRun();
+        }
+
         private void SpeedButton_Click(object sender, RoutedEventArgs e)
         {
             speed = 1 == speed ? 3 : 8 == speed ? 1 : 8;
