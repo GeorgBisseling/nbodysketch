@@ -1,6 +1,0 @@
-<Solution>
-  <Project Path="NBodyLib/NBodyLib.csproj" />
-  <Project Path="nbodysketch/nbodysketch.csproj" />
-  <Project Path="SimplePlayer/SimplePlayer.csproj" />
-  <Project Path="VectorLib/VectorLib.csproj" />
-</Solution>

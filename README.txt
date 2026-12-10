@@ -21,3 +21,14 @@ Currently there is a primitive WPF-Based 2D-Player.
 
 Later on it may be explored if the performance critical parts could
 be: parallelized, implemented in C++, OpenCL or CUDA and what not.
+
+Usage of the single modern (2026) build, nbodysketch.exe:
+
+  nbodysketch                     compute headless, results to %TEMP%\data.txt
+  nbodysketch -n N -t tMax -d dt -e eps -s ring|two|eight|collapse -o file
+  nbodysketch --show              compute and watch a live window while computing
+  nbodysketch --play [file]       replay a stored simulation in a window
+
+--show and --play need the WindowsDesktop runtime (WPF); the headless
+computation is unchanged from the original console behaviour.
+

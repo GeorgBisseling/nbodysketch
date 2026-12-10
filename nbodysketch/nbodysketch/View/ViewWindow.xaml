@@ -1,0 +1,24 @@
+<Window x:Class="nbodysketch.View.ViewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="nbodysketch" Height="720" Width="1080" WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="8,6">
+            <ToggleButton x:Name="PlayButton" Content="Play" IsChecked="True" Padding="10,3" MinWidth="64"/>
+            <Button x:Name="SpeedButton" Content="Tempo 1×" Padding="10,3" Margin="8,0" Click="SpeedButton_Click"/>
+            <ToggleButton x:Name="TrailButton" Content="Spur" IsChecked="True" Padding="10,3" Click="TrailButton_Click"/>
+            <Button x:Name="FitButton" Content="Einpassen" Padding="10,3" Margin="8,0" Click="FitButton_Click"/>
+            <TextBlock x:Name="Info" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#9aa0a6" FontFamily="Consolas"/>
+        </StackPanel>
+        <Border Grid.Row="1" Margin="8" CornerRadius="6">
+            <Grid>
+                <Canvas x:Name="TrailCanvas" Background="#101318" ClipToBounds="True"/>
+                <Canvas x:Name="DotsCanvas" Background="Transparent" ClipToBounds="True" MouseWheel="ZoomWheel"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

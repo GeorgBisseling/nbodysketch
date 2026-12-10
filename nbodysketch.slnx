@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/nbodysketch/">
+    <Project Path="nbodysketch/NBodyLib/NBodyLib.csproj" />
+    <Project Path="nbodysketch/nbodysketch/nbodysketch.csproj" />
+    <Project Path="nbodysketch/SimplePlayer/SimplePlayer.csproj" />
+    <Project Path="nbodysketch/VectorLib/VectorLib.csproj" />
+  </Folder>
+</Solution>

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.IO;
 using System.Globalization;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Serialization;
@@ -16,9 +17,11 @@ namespace nbodysketch
 {
     class Program
     {
+        static volatile bool cancelled = false;
+
+        [STAThread]
         static void Main(string[] args)
         {
-            bool cancelled = false;
 
             try
             {
@@ -35,8 +38,6 @@ namespace nbodysketch
 
 
 
-            Exception caught = null;
-
             //Vector3.Test();
 
             int N = 1000;
@@ -46,15 +47,37 @@ namespace nbodysketch
             double tMax = 240.0;
             double delta = 0.001;
             string startup = "ring";
-            for (int a = 0; a + 1 < args.Length; a += 2)
+            string outFile = null;      // default stays %TEMP%\data.txt, as in 2012
+            bool show = false;          // live window while computing
+            bool play = false;          // replay a stored simulation
+            string playFile = null;
+            for (int a = 0; a < args.Length; )
             {
                 switch (args[a])
                 {
-                    case "-n": N = Int32.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
-                    case "-t": tMax = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
-                    case "-d": delta = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
-                    case "-e": softeningLength = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); break;
-                    case "-s": startup = args[a + 1]; break;
+                    case "-n": N = Int32.Parse(args[a + 1], CultureInfo.InvariantCulture); a += 2; break;
+                    case "-t": tMax = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); a += 2; break;
+                    case "-d": delta = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); a += 2; break;
+                    case "-e": softeningLength = Double.Parse(args[a + 1], CultureInfo.InvariantCulture); a += 2; break;
+                    case "-s": startup = args[a + 1]; a += 2; break;
+                    case "-o": outFile = args[a + 1]; a += 2; break;
+                    case "--show": show = true; a++; break;
+                    case "--play":
+                        play = true;
+                        if (a + 1 < args.Length && !args[a + 1].StartsWith("-"))
+                        {
+                            playFile = args[a + 1];
+                            a += 2;
+                        }
+                        else a++;
+                        break;
+                    case "-h":
+                    case "--help":
+                        Usage();
+                        return;
+                    default:
+                        a++;
+                        break;
                 }
             }
             var startState = new EulerState(N, gravitationalConstant: G, defaultMass: mass, softeningLength: softeningLength);
@@ -70,9 +93,82 @@ namespace nbodysketch
             }
 
 
+            string stateFileName = null == outFile ? Path.Combine(Path.GetTempPath(), "data.txt") : outFile;
+
+            if (play)
+            {
+                var playApp = new System.Windows.Application();
+                playApp.Run(new View.ViewWindow(playFile ?? stateFileName));
+                return;
+            }
+
             INBodyIntegrator integrator = new LeapFrogIntegrator(startState);
             //INBodyIntegrator integrator = new RungeKuttaIntegrator(startState, RungeKuttaIntegrator.Flavor.rk4);
             //INBodyIntegrator integrator = new MultiStepIntegrator(startState, MultiStepIntegrator.Flavor.ms8);
+
+            if (!show)
+            {
+                RunSimulation(integrator, startState, tMax, delta, stateFileName, null);
+            }
+            else
+            {
+                // live view: the same loop runs on a worker task; every state that is
+                // written to the data file is also handed to the window
+                var frames = new BlockingCollection<View.Frame>(4096);
+                var simTask = Task.Run(() =>
+                {
+                    try
+                    {
+                        RunSimulation(integrator, startState, tMax, delta, stateFileName,
+                            (st, ek, ep) =>
+                            {
+                                var f = new View.Frame { t = st.t, ekin = ek, epot = ep, N = st.N };
+                                f.x = new double[st.N];
+                                f.y = new double[st.N];
+                                f.m = new double[st.N];
+                                for (int i = 0; i < st.N; i++)
+                                {
+                                    f.x[i] = st.r[i][0];
+                                    f.y[i] = st.r[i][1];
+                                    f.m[i] = st.m[i];
+                                }
+                                frames.Add(f);
+                            });
+                    }
+                    finally
+                    {
+                        frames.CompleteAdding();
+                    }
+                });
+
+                var window = new View.ViewWindow(frames, () => simTask.IsCompleted, stateFileName);
+                window.Closed += (s, e) => { cancelled = true; };
+                var liveApp = new System.Windows.Application();
+                liveApp.Run(window);
+                simTask.Wait();
+            }
+
+            if (System.Diagnostics.Debugger.IsAttached)
+            {
+                Console.Error.WriteLine("Press ENTER to finish.");
+                Console.ReadLine();
+            }
+        }
+
+        private static void Usage()
+        {
+            Console.WriteLine("usage: nbodysketch [-n N] [-t tMax] [-d dt] [-e eps] [-s ring|two|eight|collapse] [-o file]");
+            Console.WriteLine("  (no flag)       compute headless, store states to %TEMP%\\data.txt (original behaviour)");
+            Console.WriteLine("  --show          compute and show the simulation live in a window");
+            Console.WriteLine("  --play [file]   replay a stored simulation in a window (default %TEMP%\\data.txt)");
+        }
+
+        // simulation loop as in the original 2012 Main; onStateSaved (live mode) receives
+        // every state exactly when it was written to the data file
+        private static void RunSimulation(INBodyIntegrator integrator, INBodyState startState,
+            double tMax, double delta, string stateFileName, Action<INBodyState, double, double> onStateSaved)
+        {
+            Exception caught = null;
 
             double oldTime;
             double newTime;
@@ -87,7 +183,6 @@ namespace nbodysketch
 
             int count = 0;
 
-            string stateFileName = Path.Combine(Path.GetTempPath(), "data.txt");
             Console.Error.WriteLine("Storing to \"{0}\"", stateFileName);
 
             const int printModulus = 50;
@@ -131,6 +226,9 @@ namespace nbodysketch
                                 var sb = new StringBuilder();
                                 newState.Serialize(ekin, epot, sb);
                                 stateWriter.Write(sb.ToString());
+
+                                if (null != onStateSaved)
+                                    onStateSaved(newState, ekin, epot);
                             }
                         }
 
@@ -157,12 +255,6 @@ namespace nbodysketch
             if (null != caught)
             {
                 Console.Error.WriteLine(caught.ToString());
-            }
-
-            if (System.Diagnostics.Debugger.IsAttached)
-            {
-                Console.Error.WriteLine("Press ENTER to finish.");
-                Console.ReadLine();
             }
         }
 
